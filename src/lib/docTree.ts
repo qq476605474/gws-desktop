@@ -74,9 +74,7 @@ export function nodesFromFiles(
    */
   const dirAbs = (prefix: string, parts: string[]): string => {
     const rel = parts.join("/");
-    // 根目录自己可能带 `\`（Windows）—— 一并换成 `/`：混着两种分隔符最难看，
-    // 而 Windows 的 API 两种都吃。
-    if (rootDir) return `${rootDir.replace(/\\/g, "/").replace(/\/+$/, "")}/${rel}`;
+    if (rootDir) return joinAbs(rootDir, rel);
     return prefix ? prefix + rel : rel;
   };
 
@@ -111,4 +109,47 @@ export function nodesFromFiles(
   };
   sortRec(root);
   return root.children ?? [];
+}
+
+/**
+ * 根目录 + 相对路径 → 绝对路径（一律 `/` 分隔）。
+ *
+ * 根可能是 Windows 风格（`C:\hub\...`）：混着两种分隔符最难看，而 Windows 的
+ * API 两种都吃，所以统一成 `/`。
+ *
+ * **必须是唯一实现**：目录树节点的 `abs` 与「改动文件」的 `abs` 要靠它拼成
+ * 同一个字符串才能对上（见 [`changedKeys`]）。两边各写一遍迟早漂。
+ */
+export function joinAbs(root: string, rel: string): string {
+  const r = rel.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!root) return r;
+  return `${root.replace(/\\/g, "/").replace(/\/+$/, "")}/${r}`;
+}
+
+/**
+ * 哪些节点该标成「有未提交改动」：`changedAbs` 里的文件**及其所有上级目录**。
+ *
+ * 目录也标一下是有意的 —— 文档多的时候改动藏在 `原型/`、`sql/` 里，
+ * 只看叶子的话得逐层展开找；上级目录带个标记，一眼知道往哪钻。
+ *
+ * 返回的是 `Set<abs>`，`DocTree` 直接按 `abs` 查。做成纯函数是为了能在 mac 上
+ * 单测（渲染层只负责上色）。
+ */
+export function changedKeys(nodes: DocNode[], changedAbs: Iterable<string>): Set<string> {
+  const want = new Set(changedAbs);
+  const out = new Set<string>();
+  const walk = (ns: DocNode[]): boolean => {
+    let any = false;
+    for (const n of ns) {
+      const self = want.has(n.abs);
+      const below = n.children ? walk(n.children) : false;
+      if (self || below) {
+        out.add(n.abs);
+        any = true;
+      }
+    }
+    return any;
+  };
+  walk(nodes);
+  return out;
 }

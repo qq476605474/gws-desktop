@@ -85,36 +85,14 @@ fn write_claude_pointer(path: &Path, old_full_text: &str) -> Result<()> {
     std::fs::write(path, pointer).map_err(|e| Error::io(path.to_path_buf(), e))
 }
 
-/// 把同目录 [`AGENTS_LOCAL_FILE`] 的内容拼到生成文本末尾。
-///
-/// 该文件由人维护，工具只读取、绝不写入。没有或为空时原样返回。
-fn with_local_notes(dir: &Path, text: &str) -> String {
-    let path = dir.join(AGENTS_LOCAL_FILE);
-    let Ok(extra) = std::fs::read_to_string(&path) else {
-        return text.to_string();
-    };
-    let extra = extra.trim();
-    if extra.is_empty() {
-        return text.to_string();
-    }
-    format!(
-        "{text}\n\
-         ## 个人自定义说明（来自 {AGENTS_LOCAL_FILE}）\n\
-         \n\
-         > 以下内容由人自己维护，工具只读取、不覆盖。\n\
-         \n\
-         {extra}\n"
-    )
-}
-
 /// 把说明写到约定文件名下：`AGENTS.md` 全文，`CLAUDE.md` 只写指针。
 ///
-/// 若同目录存在 [`AGENTS_LOCAL_FILE`]，其内容会合并进 `AGENTS.md` 末尾；
-/// 该文件本身不会被创建或改写。
+/// **不内嵌**同目录 [`AGENTS_LOCAL_FILE`] 的内容（实测反馈）：`AGENTS.md`
+/// 由工具生成、可能被共享/覆盖；个人规则只留在 `AGENTS.local.md` 里，
+/// 由模板里的指针提示 AI 自己去读。
 pub fn write_agent_doc(dir: &Path, text: &str) -> Result<()> {
     let agents = dir.join(AGENTS_FILE);
-    let merged = with_local_notes(dir, text);
-    std::fs::write(&agents, merged).map_err(|e| Error::io(agents, e))?;
+    std::fs::write(&agents, text).map_err(|e| Error::io(agents, e))?;
     write_claude_pointer(&dir.join(CLAUDE_FILE), text)
 }
 
@@ -126,8 +104,7 @@ pub fn write_agent_doc(dir: &Path, text: &str) -> Result<()> {
 pub fn write_agent_doc_missing_only(dir: &Path, text: &str) -> Result<()> {
     let agents = dir.join(AGENTS_FILE);
     if !agents.exists() {
-        let merged = with_local_notes(dir, text);
-        std::fs::write(&agents, merged).map_err(|e| Error::io(agents, e))?;
+        std::fs::write(&agents, text).map_err(|e| Error::io(agents, e))?;
     }
     write_claude_pointer(&dir.join(CLAUDE_FILE), text)
 }
@@ -548,12 +525,13 @@ pub fn hub_claude_md(hub: &Hub) -> String {
          | `envs/<环境>/<仓库>/` | **测试环境代码**。环境分支的 worktree | 跟随 `origin/<环境分支>`，由发布流程推进 | ✅ 想了解「测试环境上是什么」时看这里。**默认只读** —— 唯一例外见下面「合错代码」 |\n\
          | `ws/<分支名>/<仓库>/` | **需求目录**。当前需求的开发工作区 | 各仓库都固定在 `<分支名>` 上，含本需求全部改动 | ✅✅ **改代码、查本需求引入的问题，只看这里** |\n\
          | `repos/{doc}/` | **文档库**（特殊仓库）。文档库的 clone | 已归档的历史文档在 `main` 上 | ✅ 查需求文档、技术方案、历史设计时看这里 |\n\
+         | `notes/` | **本地笔记**。没有需求工作区时的文档落点（排查 BUG、需求调研） | 本机普通目录，不进 git | ✅ **没有绑定任何需求时，AI 生成的文档默认写这里** |\n\
          \n\
          环境：{envs}\n\
          \n\
          ## 文档规则（重要）\n\
          \n\
-         文档分两块，**别搞混**：\n\
+         文档分三块，**别搞混**：\n\
          \n\
          1. **已归档的历史文档** —— `repos/{doc}/workspaces/<需求分类>/<分支>/` 里，\
             该分支**已并入 `main`** 的那些。\n\
@@ -564,6 +542,12 @@ pub fn hub_claude_md(hub: &Hub) -> String {
             ✅ **AI 产生的文档一律写这里**，不要写进 `repos/{doc}/` 的工作树。\n\
             常用类型：需求文档、设计方案、技术方案、说明文档、使用说明、代码导读、\
             提测单、测试用例、sql、发布步骤、实施步骤。用 `gws doc new <类型>` 生成模板。\n\
+         \n\
+         3. **没有绑定任何需求时的文档** —— `<hub>/notes/`（本地笔记）。\n\
+            ✅ **AI 生成的文档默认写这里**：按主题建子文件夹（例如\
+            `notes/排查登录偶发失败/`），日志、截图、sql 也放进去。\n\
+            ⚠️ 它是本机**普通目录**：不进 git、不随文档库同步；要长期保留或共享时，\
+            由人把文件拷进对应需求的文档目录。\n\
          \n\
          ### Workspace 内部文档分类（所有新需求通用）\n\
          \n\
@@ -624,8 +608,12 @@ pub fn hub_claude_md(hub: &Hub) -> String {
          \n\
          ## 个人自定义说明（可选）\n\
          \n\
-         想加自己的规则，写在同目录的 `AGENTS.local.md` 里。这个文件由人维护，\
-         工具**只读取、不覆盖**；每次刷新本文件时会把它的内容合并到最下方。\n",
+         想加自己的规则（比如个人代码规范），写在同目录的 `AGENTS.local.md` 里。\
+         这个文件由人维护，工具**只读取、不覆盖**；内容也**不会内嵌**到本文件，\
+         本文件会被工具刷新，个人规则只留在 `AGENTS.local.md`，不影响其他使用者。\
+         \n\
+         > **AI 注意**：如果同目录存在 `AGENTS.local.md`，请一并阅读并遵守其中的规则\n\
+         > （内容不在本文件里，必须打开那份读）。\n",
         envs = envs,
     )
 }
@@ -851,7 +839,7 @@ mod tests {
     }
 
     #[test]
-    fn local_rules_are_merged_but_never_overwritten() {
+    fn local_rules_are_never_embedded_but_pointed_to() {
         let dir = TempDir::new().unwrap();
         let local = dir.path().join(AGENTS_LOCAL_FILE);
         let mine = "# 我的规则\n\n提交前先跑测试。\n";
@@ -861,11 +849,8 @@ mod tests {
 
         let agents = std::fs::read_to_string(dir.path().join(AGENTS_FILE)).unwrap();
         assert!(agents.contains("# 工具全文"), "{agents}");
-        assert!(
-            agents.contains("## 个人自定义说明（来自 AGENTS.local.md）"),
-            "{agents}"
-        );
-        assert!(agents.contains("提交前先跑测试。"), "{agents}");
+        // 个人规则**不能**混进主文件（实测反馈：不想影响其他使用者）
+        assert!(!agents.contains("提交前先跑测试。"), "{agents}");
         // 工具只读，不改人写的文件
         assert_eq!(std::fs::read_to_string(&local).unwrap(), mine);
     }
@@ -892,9 +877,26 @@ mod tests {
         hub.write_claude_md().unwrap();
 
         let agents = std::fs::read_to_string(hub.root().join(AGENTS_FILE)).unwrap();
-        assert!(agents.contains("只改我关心的两个仓库。"), "{agents}");
-        // 提示也写进正文，方便人发现这个入口
+        // 个人规则只给指针：AI 要自己打开 AGENTS.local.md 读
         assert!(agents.contains("`AGENTS.local.md`"), "{agents}");
+        assert!(agents.contains("请一并阅读"), "{agents}");
+        assert!(!agents.contains("只改我关心的两个仓库。"), "{agents}");
+    }
+
+    #[test]
+    fn agents_doc_tells_ai_to_use_notes_without_a_requirement() {
+        let dir = TempDir::new().unwrap();
+        let hub = Hub::init(&dir.path().join("h"), InitOptions::default()).unwrap();
+        hub.write_claude_md().unwrap();
+
+        let agents = std::fs::read_to_string(hub.root().join(AGENTS_FILE)).unwrap();
+        // 路径与用途都要说清楚，AI 才知道没绑需求时文档往哪写
+        assert!(agents.contains("`notes/`"), "{agents}");
+        assert!(
+            agents.contains("没有绑定任何需求时，AI 生成的文档默认写这里"),
+            "{agents}"
+        );
+        assert!(agents.contains("不进 git"), "{agents}");
     }
 
     #[test]

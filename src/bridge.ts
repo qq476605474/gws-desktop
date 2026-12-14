@@ -306,6 +306,22 @@ export const docSetLabel = (branch: string, label: string) =>
   plain(invoke<string>("doc_set_label", { branch, label }));
 
 export const docFamilies = () => plain(invoke<Family[]>("doc_families"));
+
+// ── 本地笔记（没有需求工作区时的文档落点；就是普通文件夹） ─────────────
+export const notesRoot = () => plain(invoke<string>("notes_root"));
+export const notesMkdir = (parent: string, name: string) =>
+  plain(invoke<string>("notes_mkdir", { parent, name }));
+export const notesCreateFile = (parent: string, name: string) =>
+  plain(invoke<string>("notes_create_file", { parent, name }));
+export const notesRename = (path: string, newName: string) =>
+  plain(invoke<string>("notes_rename", { path, newName }));
+export const notesDelete = (path: string) => plain(invoke<string>("notes_delete", { path }));
+export const notesCopy = (paths: string[], target: string) =>
+  plain(invoke<{ from: string; to: string }[]>("notes_copy", { paths, target }));
+export const notesImport = (paths: string[], target: string) =>
+  plain(invoke<{ from: string; to: string }[]>("notes_import", { paths, target }));
+export const notesMove = (paths: string[], target: string) =>
+  plain(invoke<{ from: string; to: string }[]>("notes_move", { paths, target }));
 export const dochubEnsure = () => tracked(invoke<RepoAddOutcome>("dochub_ensure"));
 
 // ══ 危险操作（都是 plan + apply 两步）═════════════════════════════════

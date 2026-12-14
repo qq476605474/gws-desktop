@@ -557,6 +557,8 @@ export interface DocView {
   empty_dirs: string[];
   /** 除 meta.json/CLAUDE.md/AGENTS.md 外有没有真正的文档。 */
   has_content: boolean;
+  /** 有未提交改动的文件（相对期次目录，`/` 分隔）—— 目录树据此标色。 */
+  changed: string[];
 }
 
 export interface DocTypeView {
@@ -687,6 +689,8 @@ export interface EntryInfo {
   name: string;
   path: string;
   is_dir: boolean;
+  /** 最后修改时间（Unix 秒）；取不到为 0 */
+  modified?: number;
 }
 
 export interface TerminalOption {
@@ -962,5 +966,7 @@ export interface DocNode {
   name: string;
   abs: string;
   dir: boolean;
+  /** 最后修改时间（Unix 秒）；旧接口可能没有 */
+  mtime?: number;
   children?: DocNode[];
 }

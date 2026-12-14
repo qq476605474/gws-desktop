@@ -3,6 +3,7 @@
 use serde::Serialize;
 use tauri::State;
 use gws_core::dochub::{DocHub, Family, PeriodMeta, DOC_TYPES};
+use gws_core::notes;
 use gws_core::workspace::Workspace;
 
 use super::{bg, App, CmdResult, CommandError};
@@ -30,6 +31,13 @@ pub struct DocView {
     pub empty_dirs: Vec<String>,
     /// 期次里有没有真正的文档（只有脚手架时为 `false`）。
     pub has_content: bool,
+    /// **有未提交改动**的文件（相对期次目录，`/` 分隔）。
+    ///
+    /// 目录树据此标色 —— 人得一眼看出「我刚写的那份还没提交」。
+    /// 从 `pending`（porcelain 行）里挑出**落在期次目录下**的那些：
+    /// porcelain 的路径是相对 **worktree 根** 的，而期次目录在它下面两层，
+    /// 直接比字符串会漏。
+    pub changed: Vec<String>,
 }
 
 #[tauri::command]
@@ -48,6 +56,9 @@ pub fn doc_view(branch: String, app: State<'_, App>) -> CmdResult<DocView> {
         collect_empty_dirs(&dir, &dir, &mut empty_dirs);
         empty_dirs.sort();
         let has_content = gws_core::dochub::period_has_content(&dir);
+        // 文档 worktree 的根：`ws/<分支>/<文档库>`
+        let worktree = dh.docs_dir(&ws);
+        let changed = changed_relative_to(&pending, &worktree, &dir);
 
         Ok(DocView {
             meta,
@@ -56,8 +67,44 @@ pub fn doc_view(branch: String, app: State<'_, App>) -> CmdResult<DocView> {
             pending,
             empty_dirs,
             has_content,
+            changed,
         })
     })
+}
+
+/// 从 porcelain 行里挑出**落在期次目录下**的改动，路径相对期次目录。
+///
+/// 做成纯函数（只吃「行 + 两个路径」），所以 mac 上就能测，不必等 Windows。
+pub(crate) fn changed_relative_to(
+    lines: &[String],
+    worktree: &std::path::Path,
+    root: &std::path::Path,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in lines {
+        // 两个状态位 + 一个空格之后才是路径；行太短就是脏数据，跳过
+        if line.len() < 4 {
+            continue;
+        }
+        let rest = &line[3..];
+        // 重命名/复制：`旧 -> 新`，要的是新路径
+        let path = rest.rsplit(" -> ").next().unwrap_or(rest).trim();
+        if path.is_empty() {
+            continue;
+        }
+        // 少见但存在：含特殊字符时 git 会给整个路径加双引号
+        let path = path
+            .strip_prefix('"')
+            .and_then(|p| p.strip_suffix('"'))
+            .unwrap_or(path);
+        let abs = worktree.join(path);
+        if let Ok(rel) = abs.strip_prefix(root) {
+            out.push(to_slash(&rel.to_string_lossy()));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// 这个目录（含子孙）里有没有**真文件**（系统垃圾不算）。
@@ -274,4 +321,74 @@ pub fn dochub_ensure(
         env_created: env.created,
         env_failures: env.failures,
     })
+}
+
+// ── 本地笔记（没有需求工作区时的文档落点；就是普通文件夹） ─────────────
+
+/// 本地笔记的根目录（`<hub>/notes`，不存在就建出来），给界面当文件夹树的根。
+#[tauri::command(async)]
+pub fn notes_root(app: State<'_, App>) -> CmdResult<String> {
+    let hub = app.hub()?;
+    Ok(notes::ensure_root(&hub)?)
+}
+
+/// 在本地笔记里建文件夹。
+#[tauri::command(async)]
+pub fn notes_mkdir(parent: String, name: String, app: State<'_, App>) -> CmdResult<String> {
+    let hub = app.hub()?;
+    Ok(notes::mkdir(&hub, &parent, &name)?)
+}
+
+/// 在本地笔记里建 Markdown 文件（没写扩展名自动补 `.md`）。
+#[tauri::command(async)]
+pub fn notes_create_file(parent: String, name: String, app: State<'_, App>) -> CmdResult<String> {
+    let hub = app.hub()?;
+    Ok(notes::create_file(&hub, &parent, &name)?)
+}
+
+/// 重命名本地笔记里的文件/文件夹，返回新路径。
+#[tauri::command(async)]
+pub fn notes_rename(path: String, new_name: String, app: State<'_, App>) -> CmdResult<String> {
+    let hub = app.hub()?;
+    Ok(notes::rename(&hub, &path, &new_name)?)
+}
+
+/// 把若干文件/文件夹移动到目标文件夹（拖拽用），返回 旧路径 → 新路径。
+#[tauri::command(async)]
+pub fn notes_move(
+    paths: Vec<String>,
+    target: String,
+    app: State<'_, App>,
+) -> CmdResult<Vec<notes::MovedPath>> {
+    let hub = app.hub()?;
+    Ok(notes::move_into(&hub, &paths, &target)?)
+}
+
+/// 删除本地笔记里的文件/文件夹 —— **移到系统回收站**（macOS 是访达的废纸篓）。
+#[tauri::command(async)]
+pub fn notes_delete(path: String, app: State<'_, App>) -> CmdResult<String> {
+    let hub = app.hub()?;
+    Ok(notes::trash(&hub, &path)?)
+}
+
+/// 在本地笔记内部复制文件/文件夹到目标文件夹。
+#[tauri::command(async)]
+pub fn notes_copy(
+    paths: Vec<String>,
+    target: String,
+    app: State<'_, App>,
+) -> CmdResult<Vec<notes::CopiedPath>> {
+    let hub = app.hub()?;
+    Ok(notes::copy_into(&hub, &paths, &target)?)
+}
+
+/// 从系统任意位置（访达）导入文件/文件夹到本地笔记。
+#[tauri::command(async)]
+pub fn notes_import(
+    paths: Vec<String>,
+    target: String,
+    app: State<'_, App>,
+) -> CmdResult<Vec<notes::CopiedPath>> {
+    let hub = app.hub()?;
+    Ok(notes::import_into(&hub, &paths, &target)?)
 }

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { isEmptyDir, isLeafNode, nodesFromFiles } from "./docTree";
+import { changedKeys, isEmptyDir, isLeafNode, joinAbs, nodesFromFiles } from "./docTree";
 import type { DocNode } from "../types";
 
 const file = (name: string): DocNode => ({ name, abs: `/p/${name}`, dir: false });
@@ -127,5 +127,47 @@ describe("Windows 形态的路径（实测反馈：Windows 包里文档没有树
       "C:\\d\\",
     );
     expect(nodes[0].abs).toBe("C:/d/sub");
+  });
+});
+
+describe("joinAbs：目录树的 abs 与「改动文件」的 abs 必须是同一个字符串", () => {
+  it("Windows 风格的根也统一成 /；根的结尾分隔符不产生双斜杠", () => {
+    expect(joinAbs("C:\\hub\\ws\\b\\doc-hub\\w\\f\\v1", "原型/index.html")).toBe(
+      "C:/hub/ws/b/doc-hub/w/f/v1/原型/index.html",
+    );
+    expect(joinAbs("/d/", "a.md")).toBe("/d/a.md");
+    expect(joinAbs("/d", "/a.md")).toBe("/d/a.md");
+    expect(joinAbs("", "a/b.md")).toBe("a/b.md");
+  });
+});
+
+describe("changedKeys：有改动的文件**及其上级目录**都要标", () => {
+  const nodes = nodesFromFiles(
+    [
+      { name: "a.md", rel: "a.md", abs: "/d/a.md" },
+      { name: "index.html", rel: "原型/index.html", abs: "/d/原型/index.html" },
+      { name: "b.sql", rel: "sql/b.sql", abs: "/d/sql/b.sql" },
+    ],
+    [],
+    "/d",
+  );
+
+  it("文件本身 + 每层上级目录都在集合里，没动的不在", () => {
+    // 实测反馈：文档一多，改动藏在 `原型/`、`sql/` 里，只看叶子要逐层找
+    const keys = changedKeys(nodes, ["/d/原型/index.html"]);
+    expect(keys.has("/d/原型")).toBe(true);
+    expect(keys.has("/d/原型/index.html")).toBe(true);
+    expect(keys.has("/d/sql")).toBe(false);
+    expect(keys.has("/d/a.md")).toBe(false);
+  });
+
+  it("嵌套多层的目录也要一路标上去", () => {
+    const deep = nodesFromFiles([{ name: "x.md", rel: "a/b/c/x.md", abs: "/d/a/b/c/x.md" }], [], "/d");
+    const keys = changedKeys(deep, ["/d/a/b/c/x.md"]);
+    expect([...keys].sort()).toEqual(["/d/a", "/d/a/b", "/d/a/b/c", "/d/a/b/c/x.md"]);
+  });
+
+  it("改动集合为空时什么都不标", () => {
+    expect(changedKeys(nodes, []).size).toBe(0);
   });
 });

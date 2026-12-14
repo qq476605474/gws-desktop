@@ -42,6 +42,7 @@ pub mod gitlab;
 pub mod http;
 pub mod hub;
 pub mod name;
+pub mod notes;
 pub mod paths;
 pub mod progress;
 pub mod repo;

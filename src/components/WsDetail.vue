@@ -32,6 +32,7 @@ import QuickLinks from "./QuickLinks.vue";
 import PaseoSessionButton from "./PaseoSessionButton.vue";
 import EditorButton from "./EditorButton.vue";
 import FileBrowser from "./FileBrowser.vue";
+import DocPane from "./DocPane.vue";
 import RepoInfoInline from "./RepoInfoInline.vue";
 import DocTree from "./DocTree.vue";
 import { nodesFromFiles } from "../lib/docTree";
@@ -86,6 +87,15 @@ const probing = ref(false);
 
 /** 弹窗状态：`null` = 没开；否则是要执行的操作名。 */
 const op = ref<null | "push" | "pull" | "commit" | "merge" | "push-env" | "sync-main">(null);
+/**
+ * 当前标签页。只在切到「需求文档」时才挂 `DocPane`（它读一次 `doc_view`，
+ * 要走一次 git status —— 进需求的第一屏不该为它多等）。
+ */
+const tab = ref("mods");
+/** 「需求文档」页是否已经打开过：第一次切过去才挂载（不拖慢进需求的第一屏）。 */
+const docVisited = ref(false);
+/** 「需求文档」那一栏（刷新时要让它重读目录）。 */
+const docPane = ref<{ reload: () => Promise<void> } | null>(null);
 /**
  * 预勾选的模块。空 = 全选。
  *
@@ -398,6 +408,15 @@ async function loadRepoInfo() {
   }
 }
 
+// 第一次切到「需求文档」才挂载 DocPane（它读一次 doc_view，不拖慢第一屏）
+watch(tab, (v) => {
+  if (v === "doc") docVisited.value = true;
+});
+// 换需求时不要把上一个需求的文档页留在后台（正在看文档时例外：key 会重建它）
+watch(branch, () => {
+  if (tab.value !== "doc") docVisited.value = false;
+});
+
 async function refresh() {
   const n = ++seq.value;
   loading.value = true;
@@ -406,6 +425,8 @@ async function refresh() {
     if (n !== seq.value) return;
     detail.value = d;
     err.value = "";
+    // 「需求文档」那一栏也重读：人在编辑器里写了新文件，点「刷新」就该看到
+    void docPane.value?.reload();
   } catch (e) {
     if (n !== seq.value) return;
     err.value = api.errText(e);
@@ -909,7 +930,7 @@ async function commitEdit() {
     <!-- 有第一屏（元数据）就把界面画出来；数字还在路上时那几格显示「…」。
          原来这里是 `v-if="detail"` —— 于是进需求要整页转圈等到数字读完
          （Windows 上 1~2 秒，实测反馈）。 -->
-    <NTabs v-if="meta" type="line" animated>
+    <NTabs v-if="meta" v-model:value="tab" type="line" animated>
       <!-- ── 模块 ── -->
       <NTabPane name="mods" tab="模块">
         <div class="ops">
@@ -1114,6 +1135,19 @@ async function commitEdit() {
         <p v-if="!modules.length" class="muted">该需求还没有代码模块</p>
       </NTabPane>
 
+      <!-- ── 需求文档 ──
+           左边目录树、右边就地预览；有未提交改动的文档标色。 -->
+      <NTabPane name="doc" tab="需求文档" display-directive="show">
+        <!-- 只在切到这一页时才读（`doc_view` 要走一次 git status）：
+             进需求的第一屏不该为它多等一次进程启动 -->
+        <DocPane
+          v-if="docVisited"
+          ref="docPane"
+          :branch="branch"
+          :visible="tab === 'doc'"
+          :key="branch"
+        />
+      </NTabPane>
 
       <!-- ── 设置 ── -->
       <NTabPane name="meta" tab="需求设置">

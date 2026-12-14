@@ -1,0 +1,141 @@
+/* ── Markdown 预览的排版 ──────────────────────────────────────────────
+ *
+ * 全局样式，**两个地方共用**：`FileBrowser.vue`（浏览文件 / 对比代码）
+ * 与 `DocPane.vue`（需求文档 tab）。
+ *
+ * 原来写在 FileBrowser 的 scoped 样式里（用 `:deep()` 钻进 v-html 生成的内容）。
+ * 第二处也要预览时就只能复制 —— 复制必然漂（图片、mermaid、表格的细节很容易
+ * 漏一半）。所以提到全局，只此一份。
+ *
+ * 只作用于 `.md-body` 内部，不会影响其它组件。
+ */
+/* Markdown 预览：占满右侧并自己滚，排版只作用于 v-html 生成的内容 */
+.md-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 20px 28px;
+  border: 1px solid var(--xg-border);
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.md-body h1,
+.md-body h2,
+.md-body h3,
+.md-body h4 {
+  margin: 1.2em 0 0.5em;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.md-body h1 {
+  font-size: 22px;
+  border-bottom: 1px solid var(--xg-border);
+  padding-bottom: 6px;
+}
+.md-body h2 {
+  font-size: 18px;
+}
+.md-body h3 {
+  font-size: 15px;
+}
+.md-body p {
+  margin: 0.6em 0;
+}
+.md-body ul,
+.md-body ol {
+  margin: 0.5em 0;
+  padding-left: 24px;
+}
+.md-body li {
+  margin: 0.2em 0;
+}
+.md-body a {
+  color: #2563eb;
+  text-decoration: none;
+}
+.md-body a:hover {
+  text-decoration: underline;
+}
+.md-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+.md-body img.md-img-bad {
+  min-height: 24px;
+  outline: 1px dashed #d03050;
+}
+.md-body code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  background: var(--xg-fill-soft);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.md-body pre {
+  background: var(--xg-fill-soft);
+  padding: 12px;
+  border-radius: 6px;
+  overflow-x: auto;
+}
+.md-body pre code {
+  background: none;
+  padding: 0;
+}
+.md-body blockquote {
+  margin: 0.8em 0;
+  padding: 2px 14px;
+  border-left: 3px solid var(--xg-border);
+  color: #888;
+}
+.md-body table {
+  border-collapse: collapse;
+  margin: 0.8em 0;
+  font-size: 13px;
+  display: block;
+  overflow-x: auto;
+}
+.md-body th,
+.md-body td {
+  border: 1px solid var(--xg-border);
+  padding: 6px 10px;
+}
+.md-body th {
+  background: var(--xg-fill-soft);
+  font-weight: 600;
+}
+.md-body hr {
+  border: none;
+  border-top: 1px solid var(--xg-border);
+  margin: 1.2em 0;
+}
+.md-body .mermaid-ok {
+  margin: 1em 0;
+  text-align: center;
+  overflow-x: auto;
+}
+.md-body .mermaid-ok svg {
+  max-width: 100%;
+  height: auto;
+}
+.md-body .mermaid-fail pre {
+  text-align: left;
+  color: #d03050;
+}
+
+/* ── 文档内查找的高亮（`lib/findInDom`） ────────────────────────────────
+ *
+ * 用 CSS Custom Highlight API（`CSS.highlights`）：不往 DOM 里插 `<mark>`，
+ * 所以不用撤销、也不影响 `v-html` 渲染出来的内容。
+ * 伪元素不能带 scoped 属性，只能放全局（`FileBrowser` 与 `DocPane` 共用）。
+ */
+::highlight(gws-find) {
+  background-color: rgba(255, 214, 0, 0.45);
+  color: inherit;
+}
+::highlight(gws-find-current) {
+  background-color: #ffb300;
+  color: #000;
+}

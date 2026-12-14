@@ -1066,10 +1066,18 @@ pub fn list_entries(path: String) -> Result<Vec<EntryInfo>, String> {
         if hide_entry(&name, is_dir, &ignored) {
             continue;
         }
+        let modified = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         out.push(EntryInfo {
             name: name.clone(),
             path: entry.path().to_string_lossy().to_string(),
             is_dir,
+            modified,
         });
     }
     // 目录在前、同类按名字排序
@@ -1097,6 +1105,8 @@ pub struct EntryInfo {
     pub name: String,
     pub path: String,
     pub is_dir: bool,
+    /// 最后修改时间（Unix 秒）；取不到为 0。文件管理器按它排序用。
+    pub modified: u64,
 }
 
 #[cfg(test)]
